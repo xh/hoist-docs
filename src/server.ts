@@ -8,8 +8,9 @@
 /**
  * HTTP transport (`hoist-docs --http`), for MCP gateways and development. Routes:
  *
- * - `/mcp` - MCP Streamable HTTP, served by the SDK's `createMcpHandler`: the 2026-07-28 revision,
- *   and stateless serving of 2025-era traffic for older clients.
+ * - `/mcp` - MCP Streamable HTTP, served by the SDK's `createMcpHandler`: the 2026-07-28 revision
+ *   only. Its 2025-era serving is off, since it accepts batches of up to 100 calls in one request,
+ *   which would defeat limits on requests in front of the server.
  * - `GET /health` - liveness, with the libraries and versions loaded.
  *
  * Everything is anonymous and read-only. Browser requests to `/mcp` are checked against allowed
@@ -33,6 +34,7 @@ import {createMcpServer} from './mcp.ts';
 
 export function createApp(config: Config, store: IndexStore): Server {
     const mcp = createMcpHandler(() => createMcpServer(store, config), {
+            legacy: 'reject',
             onerror: e => log.warn('MCP request failed', errorData(e))
         }),
         allowedOrigins = [...localhostAllowedOrigins(), ...config.allowedOrigins];

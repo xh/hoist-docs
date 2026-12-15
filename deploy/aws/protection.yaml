@@ -1,0 +1,99 @@
+# Cost protection for the Hoist Docs service: an alarm on its requests that shuts it down, and one by
+# email on the load balancer's traffic. See "Access" in README.md here before deploying.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Hoist Docs - automatic shutdown and traffic alarms
+
+Parameters:
+    LoadBalancerArn:
+        Type: String
+        Description: ARN of the load balancer, which Toolbox shares.
+    TargetGroupArn:
+        Type: String
+        Description: ARN of the hoist-docs target group.
+    AlarmEmail:
+        Type: String
+        Description: Address to notify. AWS emails it a link that must be clicked to confirm.
+    ClusterName:
+        Type: String
+        Default: toolbox
+    ServiceName:
+        Type: String
+        Default: hoist-docs
+    RequestsPer5Minutes:
+        Type: Number
+        Default: 1000
+        Description: Shut hoist-docs down when it gets more requests than this in 5 minutes, from all callers.
+    BytesPer5Minutes:
+        Type: Number
+        Default: 2000000000
+        Description: Email when the whole load balancer, Toolbox included, handles more bytes than this in 5 minutes.
+
+Resources:
+    AlarmTopic:
+        Type: AWS::SNS::Topic
+        Properties:
+            TopicName: hoist-docs-alarms
+            Subscription:
+                - Protocol: email
+                  Endpoint: !Ref AlarmEmail
+
+    # Lets the policy below set the service's task count. Nothing here scales it back up.
+    ScalableTarget:
+        Type: AWS::ApplicationAutoScaling::ScalableTarget
+        Properties:
+            ServiceNamespace: ecs
+            ScalableDimension: ecs:service:DesiredCount
+            ResourceId: !Sub service/${ClusterName}/${ServiceName}
+            MinCapacity: 0
+            MaxCapacity: 1
+
+    ShutdownPolicy:
+        Type: AWS::ApplicationAutoScaling::ScalingPolicy
+        Properties:
+            PolicyName: hoist-docs-shutdown
+            PolicyType: StepScaling
+            ScalingTargetId: !Ref ScalableTarget
+            StepScalingPolicyConfiguration:
+                AdjustmentType: ExactCapacity
+                StepAdjustments:
+                    - MetricIntervalLowerBound: 0
+                      ScalingAdjustment: 0
+
+    RequestAlarm:
+        Type: AWS::CloudWatch::Alarm
+        Properties:
+            AlarmName: hoist-docs-requests
+            AlarmDescription: Unusual request volume to hoist-docs, which has been shut down. See deploy/aws/README.md in xh/hoist-docs to restart it.
+            Namespace: AWS/ApplicationELB
+            MetricName: RequestCount
+            Dimensions:
+                - Name: LoadBalancer
+                  Value: !Select [1, !Split ['loadbalancer/', !Ref LoadBalancerArn]]
+                - Name: TargetGroup
+                  Value: !Select [5, !Split [':', !Ref TargetGroupArn]]
+            Statistic: Sum
+            Period: 300
+            EvaluationPeriods: 1
+            Threshold: !Ref RequestsPer5Minutes
+            ComparisonOperator: GreaterThanThreshold
+            TreatMissingData: notBreaching
+            AlarmActions: [!Ref ShutdownPolicy, !Ref AlarmTopic]
+
+    # Email only: it counts Toolbox's traffic too, so it must not shut anything down.
+    BytesAlarm:
+        Type: AWS::CloudWatch::Alarm
+        Properties:
+            AlarmName: hoist-docs-load-balancer-bytes
+            AlarmDescription: Unusual traffic through the load balancer hoist-docs shares with Toolbox. Check which one before acting.
+            Namespace: AWS/ApplicationELB
+            MetricName: ProcessedBytes
+            Dimensions:
+                - Name: LoadBalancer
+                  Value: !Select [1, !Split ['loadbalancer/', !Ref LoadBalancerArn]]
+            Statistic: Sum
+            Period: 300
+            EvaluationPeriods: 1
+            Threshold: !Ref BytesPer5Minutes
+            ComparisonOperator: GreaterThanThreshold
+            TreatMissingData: notBreaching
+            AlarmActions: [!Ref AlarmTopic]

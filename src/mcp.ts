@@ -8,8 +8,8 @@
 /**
  * The Hoist Docs MCP server, built on the official MCP TypeScript SDK v2
  * (`@modelcontextprotocol/server`), which implements the 2026-07-28 spec - including
- * `server/discover` and stateless serving - and the 2025-era `initialize` handshake for older
- * clients. {@link createMcpServer} is the server factory both transports use: `serveStdio` for the
+ * `server/discover` and stateless serving - and, over stdio only, the 2025-era `initialize`
+ * handshake for older clients. {@link createMcpServer} is the server factory both transports use: `serveStdio` for the
  * local tool, and `createMcpHandler` for HTTP (see `server.ts`).
  *
  * Tools keep the names, arguments and output of the stdio servers this replaces.

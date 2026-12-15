@@ -26,6 +26,11 @@ export class NpmSource {
         this.now = now;
     }
 
+    /** Every published version of `pkg`, snapshots included. */
+    async versions(pkg: string): Promise<string[]> {
+        return this.registry.versions(pkg);
+    }
+
     /** Local path of the index shipped in `version` of `pkg`, fetching it if needed. */
     async resolve(pkg: string, version: string): Promise<string> {
         const name = `${slug(pkg)}-${version}.json.gz`;

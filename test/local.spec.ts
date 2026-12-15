@@ -13,7 +13,7 @@ import {gunzipSync, gzipSync} from 'node:zlib';
 
 import {Client} from '@modelcontextprotocol/client';
 import {StdioClientTransport} from '@modelcontextprotocol/client/stdio';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 
 import type {IndexFile} from '../src/index/types.ts';
 import {IndexStore} from '../src/IndexStore.ts';
@@ -82,6 +82,13 @@ class FakeRegistry implements Registry {
     async distTag(pkg: string, tag: string): Promise<string | null> {
         this.call(`distTag ${pkg} ${tag}`);
         return this.tags.get(`${pkg}#${tag}`) ?? null;
+    }
+
+    async versions(pkg: string): Promise<string[]> {
+        this.call(`versions ${pkg}`);
+        return [...this.tarballs.keys()]
+            .filter(k => k.startsWith(`${pkg}@`))
+            .map(k => k.slice(pkg.length + 1));
     }
 
     async pack(pkg: string, version: string): Promise<Buffer> {
@@ -588,6 +595,82 @@ describe('on-demand index store', () => {
             await expect(store.ensure('core', version)).rejects.toThrow('is not a version');
         }
         expect(registry.calls).toEqual([]);
+    });
+
+    it('refuses versions never published, listing the versions once and fetching nothing', async () => {
+        const {registry, store} = setup();
+        await Promise.all(
+            ['0.0.1', '0.0.2', '91'].map(v =>
+                expect(store.ensure('react', v)).rejects.toThrow(
+                    `react has no published version '${v}'`
+                )
+            )
+        );
+        expect(registry.calls).toEqual(['versions @xh/hoist']);
+        for (const v of ['1.0.0', '1.0-SNAPSHOT']) {
+            await expect(store.ensure('core', v)).rejects.toThrow('has no published version');
+        }
+    });
+
+    it('finds a version published since the versions were listed', async () => {
+        vi.useFakeTimers({toFake: ['Date']});
+        try {
+            const {registry, store} = setup();
+            await expect(store.ensure('react', '92.0.0')).rejects.toThrow('no published version');
+            registry.add(
+                '@xh/hoist',
+                '92.0.0',
+                npmPackage('@xh/hoist', '92.0.0', reactIndex('92.0.0'))
+            );
+            vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+            await store.ensure('react', '92.0.0');
+            expect(store.versions('react')).toEqual(['92.0.0']);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('still fetches a named version when the versions cannot be listed', async () => {
+        const {registry, store} = setup();
+        registry.versions = async () => {
+            throw new Error('not supported');
+        };
+        await store.ensure('react', '91.0.0');
+        expect(store.versions('react')).toEqual(['91.0.0']);
+    });
+
+    it('fetches two named versions at a time, refusing more than it can queue', async () => {
+        const {registry, store} = setup(),
+            versions = Array.from({length: 23}, (_, i) => `80.0.${i}`),
+            release: Array<() => void> = [];
+        let running = 0,
+            most = 0;
+        for (const v of versions) registry.add('@xh/hoist', v, Buffer.alloc(0));
+        registry.pack = async (pkg, v) => {
+            most = Math.max(most, ++running);
+            if (v !== '91.0.0') await new Promise<void>(r => release.push(r));
+            running--;
+            return npmPackage(pkg, v, reactIndex(v));
+        };
+
+        const results = versions.map(v =>
+            store.ensure('react', v).then(
+                () => 'ok',
+                e => e.message as string
+            )
+        );
+        await vi.waitFor(() => expect(release.length).toBe(2));
+        expect(most).toBe(2);
+        // The newest release does not wait behind them.
+        await store.ensure('react');
+        expect(store.versions('react')).toEqual(['91.0.0']);
+
+        const timer = setInterval(() => release.splice(0).forEach(r => r()), 1);
+        const done = await Promise.all(results);
+        clearInterval(timer);
+        expect(done.filter(r => r === 'ok')).toHaveLength(22);
+        expect(done.at(-1)).toContain('Too many versions are being fetched');
+        expect(most).toBe(3);
     });
 });
 

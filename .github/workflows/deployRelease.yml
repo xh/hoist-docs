@@ -3,7 +3,8 @@ name: Deploy Release
 # Publishes a numbered release of everything this repo ships, all at one version: the tool
 # (@xh/hoist-docs) and the TypeScript builder (@xh/hoist-docs-builder) to npm, the Grails builder
 # (io.xh:hoist-docs-builder) to Maven Central, and the gateway image (ghcr.io/xh/hoist-docs) to
-# GitHub Container Registry. Then tags the commit and creates a GitHub release.
+# GitHub Container Registry. Then tags the commit, creates a GitHub release, and deploys the image to
+# XH's own server on AWS (see deploy/aws/README.md).
 #
 # Manually triggered, as in hoist-react. Standard releases run from master; hotfixes run from a
 # dedicated branch. package.json stays on its -SNAPSHOT version in the repo: this workflow sets
@@ -188,7 +189,7 @@ jobs:
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
 
-    # Last, so a failed release leaves no tag and can be re-run.
+    # After everything is published, so a failed release leaves no tag and can be re-run.
     tag:
         needs: image
         runs-on: ubuntu-latest
@@ -220,3 +221,57 @@ jobs:
                     echo "- \`io.xh:hoist-docs-builder:$VERSION\` (Maven Central)"
                     echo "- \`ghcr.io/xh/hoist-docs:$VERSION\`"
                   } >> "$GITHUB_STEP_SUMMARY"
+
+    # XH's own server: copies the image just published to ECR, then redeploys the ECS service, which
+    # runs `latest`. After the tag, so an AWS problem cannot hold up a release: re-run this job alone.
+    # Hotfixes are to older versions, so they are not deployed.
+    deploy:
+        needs: tag
+        if: ${{ !inputs.is-hotfix }}
+        runs-on: ubuntu-latest
+        permissions:
+            # Lets this job mint a GitHub OIDC token to assume the AWS deploy role.
+            id-token: write
+            packages: read
+        env:
+            CLUSTER_NAME: toolbox
+            SERVICE_NAME: hoist-docs
+        steps:
+            - name: Setup Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to GitHub Container Registry
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@v6
+              with:
+                  role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/xh-github-actions-deploy
+                  aws-region: ${{ secrets.AWS_REGION }}
+
+            - name: Log in to Amazon ECR
+              id: ecr
+              uses: aws-actions/amazon-ecr-login@v2
+
+            - name: Copy the image to ECR
+              env:
+                  ECR_IMAGE: ${{ steps.ecr.outputs.registry }}/xh/hoist-docs
+                  VERSION: ${{ inputs.version }}
+              run: |
+                  docker buildx imagetools create \
+                      -t "$ECR_IMAGE:$VERSION" -t "$ECR_IMAGE:latest" \
+                      "ghcr.io/xh/hoist-docs:$VERSION"
+
+            # Also starts the service if it was at zero tasks, as it is before the first release.
+            - name: Deploy to ECS
+              run: |
+                  aws ecs update-service \
+                      --cluster "$CLUSTER_NAME" \
+                      --service "$SERVICE_NAME" \
+                      --desired-count 1 \
+                      --force-new-deployment \
+                      --query 'service.deployments[0].[status,taskDefinition]'
