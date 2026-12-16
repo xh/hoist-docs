@@ -59,7 +59,8 @@ Needs an AWS admin profile: `ToolboxReadWrite` covers only the `toolbox` cluster
 
    ```bash
    aws elbv2 create-target-group --name hoist-docs --target-type ip --protocol HTTP --port 8081 \
-       --vpc-id <VPC_ID> --health-check-path /health
+       --vpc-id <VPC_ID> --health-check-path /health --health-check-interval-seconds 60 \
+       --health-check-timeout-seconds 30 --unhealthy-threshold-count 5 --healthy-threshold-count 2
    aws elbv2 create-rule --listener-arn <HTTPS_LISTENER_ARN> --priority <UNUSED_PRIORITY> \
        --conditions Field=host-header,Values=hoist-docs.xh.io \
        --actions Type=forward,TargetGroupArn=<TARGET_GROUP_ARN>
@@ -123,6 +124,9 @@ In `task-definition.json`. After a change, register it as in step 6, then run `u
 - **`MAX_LOADED_INDEXES`** is how many indexes stay in memory, not how many versions can be served.
   The newest version of each library takes a slot. Set too low for the versions in use, the server
   keeps reloading them.
+- **Health checks** allow 30 seconds and 5 failures in a row, here and on the target group. Loading an
+  index blocks the server for up to 5 seconds on this CPU, so stricter checks restart a busy server,
+  which then has to load its indexes again. A hung server takes several minutes to be replaced.
 - The task has no AWS permissions (no `taskRoleArn`) and no secrets. It is open to anyone, so keep it
   that way.
 
