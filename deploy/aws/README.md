@@ -70,7 +70,7 @@ Needs an AWS admin profile: `ToolboxReadWrite` covers only `update-service`. The
    sed 's/<ACCOUNT_ID>/<the account ID>/' deploy/aws/task-definition.json > /tmp/hoist-docs-task.json
    aws ecs register-task-definition --cli-input-json file:///tmp/hoist-docs-task.json
    aws ecs create-service --cluster toolbox --service-name hoist-docs --task-definition hoist-docs \
-       --launch-type FARGATE --desired-count 0 --health-check-grace-period-seconds 60 \
+       --launch-type FARGATE --desired-count 0 --health-check-grace-period-seconds 120 \
        --deployment-configuration 'deploymentCircuitBreaker={enable=true,rollback=true}' \
        --network-configuration 'awsvpcConfiguration={subnets=[<SUBNET_IDS>],securityGroups=[<TASK_SG_ID>],assignPublicIp=<AS_TOOLBOX>}' \
        --load-balancers targetGroupArn=<TARGET_GROUP_ARN>,containerName=hoist-docs,containerPort=8081
