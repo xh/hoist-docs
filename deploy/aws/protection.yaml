@@ -6,7 +6,7 @@ Description: Hoist Docs - automatic shutdown and traffic alarms
 Parameters:
     LoadBalancerArn:
         Type: String
-        Description: ARN of the load balancer, which Toolbox shares.
+        Description: ARN of the load balancer, which other XH sites share.
     TargetGroupArn:
         Type: String
         Description: ARN of the hoist-docs target group.
@@ -15,7 +15,7 @@ Parameters:
         Description: Address to notify. AWS emails it a link that must be clicked to confirm.
     ClusterName:
         Type: String
-        Default: toolbox
+        Default: hoist-docs
     ServiceName:
         Type: String
         Default: hoist-docs
@@ -26,7 +26,7 @@ Parameters:
     BytesPer5Minutes:
         Type: Number
         Default: 2000000000
-        Description: Email when the whole load balancer, Toolbox included, handles more bytes than this in 5 minutes.
+        Description: Email when the whole load balancer, XH's other sites included, handles more bytes than this in 5 minutes.
 
 Resources:
     AlarmTopic:
@@ -79,12 +79,12 @@ Resources:
             TreatMissingData: notBreaching
             AlarmActions: [!Ref ShutdownPolicy, !Ref AlarmTopic]
 
-    # Email only: it counts Toolbox's traffic too, so it must not shut anything down.
+    # Email only: it counts the other sites' traffic too, so it must not shut anything down.
     BytesAlarm:
         Type: AWS::CloudWatch::Alarm
         Properties:
             AlarmName: hoist-docs-load-balancer-bytes
-            AlarmDescription: Unusual traffic through the load balancer hoist-docs shares with Toolbox. Check which one before acting.
+            AlarmDescription: Unusual traffic through the load balancer hoist-docs shares with XH's other sites. Check which one before acting.
             Namespace: AWS/ApplicationELB
             MetricName: ProcessedBytes
             Dimensions:

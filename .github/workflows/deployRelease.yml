@@ -234,7 +234,7 @@ jobs:
             id-token: write
             packages: read
         env:
-            CLUSTER_NAME: toolbox
+            CLUSTER_NAME: hoist-docs
             SERVICE_NAME: hoist-docs
         steps:
             - name: Setup Buildx

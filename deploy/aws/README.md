@@ -1,9 +1,9 @@
 # Hoist Docs on AWS
 
-XH's own hosted server: one Fargate task in Toolbox's `toolbox` cluster (us-east-1), behind the load
-balancer Toolbox uses, which terminates HTTPS. It runs the gateway image each release publishes and
-fetches each library's index from npm or Maven Central as agents ask for it, so a new Hoist release
-needs no redeploy. It keeps nothing: a restart fetches the indexes again.
+XH's own hosted server: one Fargate task in its own `hoist-docs` cluster (us-east-1), behind the load
+balancer that serves `xh.io`, Toolbox and Jobsite, which terminates HTTPS. It runs the gateway image
+each release publishes and fetches each library's index from npm or Maven Central as agents ask for
+it, so a new Hoist release needs no redeploy. It keeps nothing: a restart fetches the indexes again.
 
 Agents connect to `https://hoist-docs.xh.io/mcp`. `https://hoist-docs.xh.io/health` lists the
 libraries served. Check that all three are there, since it returns 200 even if a fetch failed.
@@ -12,24 +12,25 @@ libraries served. Check that all three are there, since it returns 200 even if a
 
 The `Deploy Release` workflow copies the new image to ECR as `xh/hoist-docs`, tagged with the version
 and `latest`, then redeploys the service. Hotfix releases are not deployed. If only its `deploy` job
-fails, re-run that job. To redeploy the current image:
+fails, re-run that job. To redeploy the current image, with an admin profile:
 
 ```bash
-aws ecs update-service --region us-east-1 --cluster toolbox --service hoist-docs --force-new-deployment
+aws ecs update-service --region us-east-1 --cluster hoist-docs --service hoist-docs --force-new-deployment
 ```
 
 ## First-time setup
 
-Needs an AWS admin profile: `ToolboxReadWrite` covers only `update-service`. The account ID is in
+Needs an AWS admin profile: `ToolboxReadWrite` covers only the `toolbox` cluster. The account ID is in
 1Password (see `docs/aws-access.md` in the Toolbox repo), and is kept out of this one.
 
-1. **Let GitHub Actions deploy.** The `xh-github-actions-deploy` role must trust the `xh/hoist-docs`
-   repo, push to the `xh/hoist-docs` ECR repository, and call `ecs:UpdateService` on
-   `service/toolbox/hoist-docs`. This repo needs the `AWS_ACCOUNT_ID` and `AWS_REGION` secrets.
+1. **Let GitHub Actions deploy.** Add the `AWS_ACCOUNT_ID` and `AWS_REGION` secrets to this repo. The
+   `xh-github-actions-deploy` role needs no change: it already trusts every `xh` repo, and can push to
+   any `xh/` image repository and update any ECS service in the account.
 
-2. **Create the image repository and log group.**
+2. **Create the cluster, image repository and log group.**
 
    ```bash
+   aws ecs create-cluster --cluster-name hoist-docs
    aws ecr create-repository --repository-name xh/hoist-docs
    aws logs create-log-group --log-group-name /ecs/hoist-docs
    aws logs put-retention-policy --log-group-name /ecs/hoist-docs --retention-in-days 90
@@ -69,7 +70,7 @@ Needs an AWS admin profile: `ToolboxReadWrite` covers only `update-service`. The
    ```bash
    sed 's/<ACCOUNT_ID>/<the account ID>/' deploy/aws/task-definition.json > /tmp/hoist-docs-task.json
    aws ecs register-task-definition --cli-input-json file:///tmp/hoist-docs-task.json
-   aws ecs create-service --cluster toolbox --service-name hoist-docs --task-definition hoist-docs \
+   aws ecs create-service --cluster hoist-docs --service-name hoist-docs --task-definition hoist-docs \
        --launch-type FARGATE --desired-count 0 --health-check-grace-period-seconds 120 \
        --deployment-configuration 'deploymentCircuitBreaker={enable=true,rollback=true}' \
        --network-configuration 'awsvpcConfiguration={subnets=[<SUBNET_IDS>],securityGroups=[<TASK_SG_ID>],assignPublicIp=<AS_TOOLBOX>}' \
@@ -88,7 +89,7 @@ Needs an AWS admin profile: `ToolboxReadWrite` covers only `update-service`. The
 There is no authentication or rate limiting: anyone can reach the service. `protection.yaml` limits
 what abuse can cost. More than 1,000 requests to hoist-docs in 5 minutes sets the service to zero
 tasks and sends an email. A second alarm, on bytes through the whole load balancer, only sends an
-email, since it counts Toolbox's traffic too.
+email, since it counts the traffic of `xh.io`, Toolbox and Jobsite too.
 
 It needs a server release after 1.1.0, which serves only the 2026-07-28 MCP revision. Before that,
 one request can carry up to 100 calls, and the request count says little about traffic.
@@ -106,10 +107,10 @@ Then click the link in the confirmation email, or no email is delivered. The shu
 way.
 
 To restart after a shutdown, wait for the `hoist-docs-requests` alarm to return to OK, or it shuts
-the service down again:
+the service down again. This needs an admin profile:
 
 ```bash
-aws ecs update-service --region us-east-1 --cluster toolbox --service hoist-docs --desired-count 1
+aws ecs update-service --region us-east-1 --cluster hoist-docs --service hoist-docs --desired-count 1
 ```
 
 ## Settings
