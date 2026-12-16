@@ -1,7 +1,7 @@
-# Cost protection for the Hoist Docs service: an alarm on its requests that shuts it down, and one by
-# email on the load balancer's traffic. See "Access" in README.md here before deploying.
+# Cost protection for the Hoist Docs service: an alarm on its own requests that shuts it down. It
+# neither counts nor affects the other sites on the load balancer. See "Access" in README.md here.
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Hoist Docs - automatic shutdown and traffic alarms
+Description: Hoist Docs - automatic shutdown
 
 Parameters:
     LoadBalancerArn:
@@ -23,10 +23,6 @@ Parameters:
         Type: Number
         Default: 1000
         Description: Shut hoist-docs down when it gets more requests than this in 5 minutes, from all callers.
-    BytesPer5Minutes:
-        Type: Number
-        Default: 2000000000
-        Description: Email when the whole load balancer, XH's other sites included, handles more bytes than this in 5 minutes.
 
 Resources:
     AlarmTopic:
@@ -78,22 +74,3 @@ Resources:
             ComparisonOperator: GreaterThanThreshold
             TreatMissingData: notBreaching
             AlarmActions: [!Ref ShutdownPolicy, !Ref AlarmTopic]
-
-    # Email only: it counts the other sites' traffic too, so it must not shut anything down.
-    BytesAlarm:
-        Type: AWS::CloudWatch::Alarm
-        Properties:
-            AlarmName: hoist-docs-load-balancer-bytes
-            AlarmDescription: Unusual traffic through the load balancer hoist-docs shares with XH's other sites. Check which one before acting.
-            Namespace: AWS/ApplicationELB
-            MetricName: ProcessedBytes
-            Dimensions:
-                - Name: LoadBalancer
-                  Value: !Select [1, !Split ['loadbalancer/', !Ref LoadBalancerArn]]
-            Statistic: Sum
-            Period: 300
-            EvaluationPeriods: 1
-            Threshold: !Ref BytesPer5Minutes
-            ComparisonOperator: GreaterThanThreshold
-            TreatMissingData: notBreaching
-            AlarmActions: [!Ref AlarmTopic]

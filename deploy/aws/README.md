@@ -88,8 +88,8 @@ Needs an AWS admin profile: `ToolboxReadWrite` covers only the `toolbox` cluster
 
 There is no authentication or rate limiting: anyone can reach the service. `protection.yaml` limits
 what abuse can cost. More than 1,000 requests to hoist-docs in 5 minutes sets the service to zero
-tasks and sends an email. A second alarm, on bytes through the whole load balancer, only sends an
-email, since it counts the traffic of `xh.io`, Toolbox and Jobsite too.
+tasks and sends an email. It counts only hoist-docs requests and can stop only that service, so the
+other sites on the load balancer are unaffected.
 
 It needs a server release after 1.1.0, which serves only the 2026-07-28 MCP revision. Before that,
 one request can carry up to 100 calls, and the request count says little about traffic.
