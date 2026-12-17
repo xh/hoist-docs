@@ -66,7 +66,7 @@ function typescriptPayload(dir: string, registry: any, lib: LibraryDef): DocsPay
 
     for (const raw of array(registry.entries)) {
         if (typeof raw?.id !== 'string' || !raw.id) continue;
-        // Docs for the library's own maintainers, served only inside its repo.
+        // Docs for the library's own maintainers. A built index omits them, so this does too.
         if (raw.mcpAudience === 'maintainers') continue;
         if (raw.id.includes('..')) continue;
         const file = join(dir, raw.id);

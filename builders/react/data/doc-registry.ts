@@ -154,7 +154,7 @@ interface RegistryJson {
         description?: string;
         keywords?: string[];
         aliases?: string[];
-        /** `maintainers` to serve the doc only to agents working in the library's own repo. */
+        /** `maintainers` marks a doc for the library's own maintainers. A built index omits it. */
         mcpAudience?: string;
     }>;
 }
@@ -291,8 +291,8 @@ function samePath(a: string, b: string): boolean {
  * null for a companion library whose registry cannot be read. hoist-react's own registry always
  * loads, if only as an empty one.
  *
- * Entries with `mcpAudience: 'maintainers'` load only when the library is the app root - that
- * is, when an agent works in the library's own repo.
+ * Entries with `mcpAudience: 'maintainers'` load only when the library is the app root. The
+ * index build passes no app root, so a built index omits them and Hoist Docs does not serve them.
  */
 function loadLibrary(
     root: string,
