@@ -23,6 +23,11 @@ export interface LibrarySource {
     /** The newest release of a library. */
     latestRelease(libraryId: string): Promise<string>;
     /**
+     * The published versions of a library. `snapshots` picks the repository asked for a Grails
+     * library, whose snapshots are kept apart; an npm library's list always holds both.
+     */
+    versions(libraryId: string, snapshots: boolean): Promise<string[]>;
+    /**
      * The local path of a library version's index, fetching it if needed. `version` may be
      * {@link LATEST_SNAPSHOT}; the version returned is then the one it resolved to.
      */
@@ -47,6 +52,13 @@ export class BuiltInSource implements LibrarySource {
         if (lib.maven) return this.maven.latestRelease(lib.maven.group, lib.maven.artifact);
         // Always asked of the registry, as for Maven: the caller decides how often to ask.
         return (await this.npm.resolveTag(npmName(lib), 'latest', 0)).version;
+    }
+
+    async versions(libraryId: string, snapshots: boolean): Promise<string[]> {
+        const lib = this.lib(libraryId);
+        return lib.maven
+            ? this.maven.versions(lib.maven.group, lib.maven.artifact, snapshots)
+            : this.npm.versions(npmName(lib));
     }
 
     async resolve(libraryId: string, version: string): Promise<{version: string; path: string}> {

@@ -4,8 +4,8 @@ Hoist framework documentation and API reference for AI coding agents, over MCP. 
 hoist-react, hoist-core and hoist-chat-kit, replacing the stdio MCP servers those libraries used to bundle, with
 the same tools: `hoist-search-docs`, `hoist-list-docs`, `hoist-read-doc`, `hoist-search-symbols`,
 `hoist-get-symbol`, `hoist-get-members`, `hoist-ping`. Built on the MCP TypeScript SDK v2
-(`@modelcontextprotocol/server`): the 2026-07-28 MCP spec, and the 2025 handshake older clients
-use.
+(`@modelcontextprotocol/server`): the 2026-07-28 MCP spec and, over stdio only, the 2025
+handshake older clients use.
 
 This repo also holds the builders that make the index files the tool reads. Each library runs
 the builder in its own publish job and ships its index the way it ships itself: inside its npm
@@ -63,7 +63,8 @@ To try it without adding a dependency: `npx @xh/hoist-docs` from the project roo
 
 ## Behind an MCP gateway
 
-`hoist-docs --http` serves MCP over Streamable HTTP at `/mcp` (port 8081, or `PORT`). It fetches
+`hoist-docs --http` serves MCP over Streamable HTTP at `/mcp` (port 8081, or `PORT`), to clients that
+speak the 2026-07-28 MCP spec. It fetches
 each library's index from the library's own channel as agents ask for it: a TypeScript library's
 npm package (through the server's own `.npmrc`), keeping only its index, or hoist-core's Maven
 artifact. It serves the newest release by default, or the release an agent names with `library`

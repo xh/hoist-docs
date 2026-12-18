@@ -68,7 +68,7 @@ npm package `@xh/hoist-docs` ships the tool and the docs library; builders stay 
 | Hosting | **None by XH.** The tool runs locally, or on an organization's own server behind its gateway. |
 | Language and runtime | TypeScript, pnpm. Development needs Node 24 LTS, which runs the source directly by stripping types, with no `tsx`. Node refuses to strip types inside `node_modules`, so the published packages ship JavaScript compiled by `tsc` (`pnpm build`, run on pack); `bin/hoist-docs.mjs` and `bin/hoist-docs-build.mjs` launch it. The compiled tool and TypeScript builder run on Node 20 or later, since apps and their CI often run an older LTS. Code is limited to erasable syntax (no enums, namespaces or parameter properties). |
 | Transport | **stdio by default**: the agent launches the tool and talks over stdin and stdout, with no port. **HTTP with `--http`**, for gateways and development. Both serve the same server factory, through the SDK's `serveStdio` and `createMcpHandler`. In stdio mode all logging goes to stderr. |
-| MCP | **The official MCP TypeScript SDK v2** (`@modelcontextprotocol/server`), which implements the **2026-07-28 spec** - stateless serving and `server/discover` - and still serves 2025-era clients through the `initialize` handshake (stateless over HTTP). v2 is published as separate packages; the single `@modelcontextprotocol/sdk` package is the v1 line, which stops at `2025-11-25`. The SDK owns protocol compliance, input validation against each tool's JSON Schema, and the transports; this repo owns the tools. |
+| MCP | **The official MCP TypeScript SDK v2** (`@modelcontextprotocol/server`), which implements the **2026-07-28 spec** - stateless serving and `server/discover` - and, over stdio, still serves 2025-era clients through the `initialize` handshake. HTTP serves the 2026-07-28 spec only: the SDK's 2025-era HTTP serving accepts batches of up to 100 calls in one request, which would defeat request limits in front of a server. v2 is published as separate packages; the single `@modelcontextprotocol/sdk` package is the v1 line, which stops at `2025-11-25`. The SDK owns protocol compliance, input validation against each tool's JSON Schema, and the transports; this repo owns the tools. |
 | Installation | **A dev dependency of each app** (`@xh/hoist-docs` in `client-app/package.json`), with `.mcp.json` pointing into `node_modules`. Reproducible through the lockfile, reviewed and installed like every other dependency, no network needed to start it, and the same shape as today's hoist-react entry. `npx @xh/hoist-docs` is documented only for trying it out. |
 | Versions | **The local tool serves the app's installed versions, and only those.** HTTP deployments can serve several versions, since one gateway server may front apps on different releases. |
 | Search | hoist-react's existing search and formatter code, moved here and adapted to read index files. One ranking for every library, including hoist-core (previously substring search). |
@@ -325,7 +325,8 @@ so the organization's registry and credentials apply) and keeps only the index f
 hoist-core it fetches the `docs-index` artifact from Maven, as the local tool does. At startup, and
 at most hourly after, it fetches the newest release of each built-in library (npm's `latest` tag,
 Maven's `maven-metadata.xml`); a call naming `library` and `version` fetches that release on first
-use. Nothing needs filling or updating by hand, and a new Hoist release is served as soon as it is
+use, once the library's published versions are found to include it, and at most two such fetches
+run at once. Nothing needs filling or updating by hand, and a new Hoist release is served as soon as it is
 published. A failed fetch is retried after five minutes. A directory of index files (`INDEX_DIR`)
 remains for servers without registry access. An application's own docs and shared code (above)
 are not served by a gateway: a gateway has no developer's checkout.
@@ -454,8 +455,8 @@ tool changes.
 Seven read-only tools, with the names and output of the stdio servers they replace. Docs are also
 served as resources, from the template `hoist://docs/{+id}` (`+`, since doc ids contain slashes).
 Served by the MCP SDK v2: the 2026-07-28 protocol, opening with `server/discover`, and the
-2025-era `initialize` handshake for older clients, over both stdio and HTTP. Tests drive both eras
-over both transports with the SDK's own client.
+2025-era `initialize` handshake for older clients, over stdio only. Tests drive both eras over
+stdio, and check that HTTP refuses the older one.
 
 | Tool | Arguments | Replaces |
 | --- | --- | --- |

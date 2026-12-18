@@ -6,9 +6,8 @@
  */
 
 /**
- * The MCP server over HTTP, exercised with the official MCP client (SDK v2) in both protocol
- * eras: 2026-07-28, which opens with `server/discover`, and the 2025 `initialize` handshake that
- * older clients use.
+ * The MCP server over HTTP, exercised with the official MCP client (SDK v2). It speaks the
+ * 2026-07-28 revision only; `local.spec.ts` covers the 2025 `initialize` handshake over stdio.
  */
 import type {AddressInfo} from 'node:net';
 import type {Server} from 'node:http';
@@ -40,7 +39,7 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
 
-/** A connected MCP client: `auto` negotiates 2026-07-28, `legacy` uses the 2025 handshake. */
+/** An MCP client connected to the server: `legacy` uses only the 2025 handshake. */
 async function connect(mode: 'auto' | 'legacy'): Promise<Client> {
     const client = new Client({name: 'spec', version: '1.0.0'}, {
         versionNegotiation: {mode}
@@ -51,20 +50,16 @@ async function connect(mode: 'auto' | 'legacy'): Promise<Client> {
 
 const text = (result: any): string => result.content[0].text;
 
-describe.each(['auto', 'legacy'] as const)('MCP over HTTP (%s client)', mode => {
+describe('MCP over HTTP', () => {
     let client: Client;
     beforeAll(async () => {
-        client = await connect(mode);
+        client = await connect('auto');
     });
     afterAll(() => client.close());
 
-    it('negotiates the expected protocol era', () => {
-        if (mode === 'auto') {
-            expect(client.getProtocolEra()).toBe('modern');
-            expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28');
-        } else {
-            expect(client.getProtocolEra()).toBe('legacy');
-        }
+    it('negotiates the 2026-07-28 revision', () => {
+        expect(client.getProtocolEra()).toBe('modern');
+        expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28');
         expect(client.getServerVersion()).toMatchObject({name: 'hoist-docs', version: 'test'});
         expect(client.getInstructions()).toContain('react (@xh/hoist 90.0.0)');
     });
@@ -150,7 +145,7 @@ describe('HTTP', () => {
             body: JSON.stringify(body)
         });
 
-    it('answers a bare 2025-era initialize, as the simplest older clients send it', async () => {
+    it('refuses 2025-era clients, naming the revision it supports', async () => {
         const res = await post({
             jsonrpc: '2.0',
             id: 1,
@@ -161,20 +156,27 @@ describe('HTTP', () => {
                 clientInfo: {name: 'curl', version: '1'}
             }
         });
-        expect(res.status).toBe(200);
-        const body = res.headers.get('content-type')?.includes('event-stream')
-            ? JSON.parse(/^data: (.*)$/m.exec(await res.text())![1])
-            : await res.json();
-        expect(body.result).toMatchObject({
-            protocolVersion: '2025-06-18',
-            serverInfo: {name: 'hoist-docs'}
-        });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('2026-07-28');
+        await expect(connect('legacy')).rejects.toThrow();
     });
 
     it('rejects browser requests from other origins, and allows local ones', async () => {
         const ping = {jsonrpc: '2.0', id: 1, method: 'ping'};
         expect((await post(ping, {Origin: 'https://evil.example'})).status).toBe(403);
         expect((await post(ping, {Origin: 'http://localhost:3000'})).status).not.toBe(403);
+    });
+
+    it('refuses batches, so that limits on requests also limit calls', async () => {
+        const call = {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: {name: 'hoist-ping', arguments: {}}
+        };
+        const res = await post([call, {...call, id: 2}]);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({error: {code: -32600}});
     });
 
     it('reports health, with the versions loaded', async () => {

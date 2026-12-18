@@ -1,0 +1,59 @@
+{
+  "family": "hoist-docs",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "2048",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "hoist-docs",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/xh/hoist-docs:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8081,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "PORT",
+          "value": "8081"
+        },
+        {
+          "name": "MAX_LOADED_INDEXES",
+          "value": "20"
+        },
+        {
+          "name": "NODE_OPTIONS",
+          "value": "--max-old-space-size=1536"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:8081/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+        ],
+        "interval": 60,
+        "timeout": 30,
+        "retries": 5,
+        "startPeriod": 120
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/hoist-docs",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

@@ -14,6 +14,19 @@
 
 ## 2.0.0-SNAPSHOT - unreleased
 
+### 💥 Breaking Changes (upgrade difficulty: 🟢 LOW - HTTP server only)
+
+* The HTTP server (`--http`) now serves only the 2026-07-28 MCP revision. Agents and gateways that
+  connect with the older `initialize` handshake are refused, and need an update or the local tool,
+  which still serves both. The older revisions let one request carry up to 100 calls, which defeated
+  request limits in front of the server.
+
+### 🐞 Bug Fixes
+
+* The HTTP server now checks that a version an agent names is published before fetching it, and
+  fetches at most two such versions at once. Before, each made-up version started an `npm` process,
+  so a flood of them could exhaust the server.
+
 ## 1.1.0 - 2026-11-23
 
 ### 🎁 New Features

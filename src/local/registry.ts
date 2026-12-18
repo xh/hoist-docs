@@ -16,6 +16,8 @@ const run = promisify(execFile);
 export interface Registry {
     /** The version a dist-tag points at, or null. */
     distTag(pkg: string, tag: string): Promise<string | null>;
+    /** Every published version of a package, snapshots included. */
+    versions(pkg: string): Promise<string[]>;
     /** The package tarball (.tgz) for one version. */
     pack(pkg: string, version: string): Promise<Buffer>;
 }
@@ -30,6 +32,12 @@ export class NpmRegistry implements Registry {
         return out == null
             ? null
             : ((JSON.parse(out || '{}') as Record<string, string>)[tag] ?? null);
+    }
+
+    async versions(pkg: string): Promise<string[]> {
+        // npm prints a lone version as a string, not a list.
+        const out = await npmView(pkg, 'versions');
+        return out ? [JSON.parse(out) as string | string[]].flat() : [];
     }
 
     async pack(pkg: string, version: string): Promise<Buffer> {

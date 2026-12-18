@@ -100,6 +100,14 @@ export class MavenSource {
         return snapshot;
     }
 
+    /** Every version the release repository lists, or the snapshot repository for `snapshots`. */
+    async versions(group: string, artifact: string, snapshots: boolean): Promise<string[]> {
+        const repo = snapshots ? this.snapshotRepo : this.releaseRepo,
+            xml = await this.metadata(repo, group, artifact);
+        if (!xml) throw new Error(`No maven-metadata.xml for ${group}:${artifact} in ${repo}`);
+        return versions(xml).filter(v => isSnapshot(v) === snapshots);
+    }
+
     //------------------------
     // Implementation
     //------------------------

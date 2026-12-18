@@ -9,6 +9,7 @@ import {join, resolve} from 'node:path';
 
 import {LibraryIndex} from './index/LibraryIndex.ts';
 import {LIBRARIES} from './libraries.ts';
+import {isSnapshot} from './local/maven.ts';
 import {isVersion, type LibrarySource} from './local/sources.ts';
 import {log} from './log.ts';
 
@@ -25,6 +26,14 @@ const LATEST_RECHECK_MS = 60 * 60 * 1000;
 
 /** On demand: how long a failed fetch is remembered before it is tried again. */
 const RETRY_MS = 5 * 60 * 1000;
+
+/**
+ * On demand: how many fetches of versions named by callers run at once, and how many may wait.
+ * Each may start an `npm` process, and an HTTP server's callers are anonymous. Fetches of the
+ * newest releases are few and not counted, so these cannot hold them up.
+ */
+const MAX_NAMED_FETCHES = 2,
+    MAX_WAITING_FETCHES = 20;
 
 /**
  * How many parsed indexes are held in memory, unless `MAX_LOADED_INDEXES` says otherwise. A gateway
@@ -49,6 +58,12 @@ interface FetchEntry {
     /** Resolves to the index file's path, or to the error message when the fetch failed. */
     done: Promise<{path: string} | {error: string}>;
     failed: boolean;
+}
+
+interface VersionsEntry {
+    at: number;
+    /** Resolves to the published versions, or null when they could not be listed. */
+    done: Promise<Set<string> | null>;
 }
 
 /** One index file named explicitly, rather than found by scanning a directory. */
@@ -104,6 +119,10 @@ export class IndexStore {
     private readonly maxLoaded: number;
     /** On demand: `<libraryId>@<version or 'latest'>` -> the fetch, finished or in flight. */
     private readonly fetches = new Map<string, FetchEntry>();
+    /** On demand: the published versions of each library, releases and snapshots apart. */
+    private readonly published = new Map<string, VersionsEntry>();
+    private namedFetches = 0;
+    private readonly waiting: Array<() => void> = [];
     /** libraryId -> version -> file */
     private files = new Map<string, Map<string, IndexFileRef>>();
     private loaded = new Map<string, {index: LibraryIndex; mtimeMs: number}>();
@@ -152,6 +171,9 @@ export class IndexStore {
             throw new NotFoundError(
                 `'${version}' is not a version. Pass a release such as "91.0.0".`
             );
+        }
+        if (version && !(await this.isPublished(libraryId, version))) {
+            throw new NotFoundError(`${libraryId} has no published version '${version}'.`);
         }
         await this.fetch(libraryId, version || null, true);
     }
@@ -239,10 +261,15 @@ export class IndexStore {
         let entry = this.fetches.get(key);
         const maxAgeMs = entry?.failed ? RETRY_MS : version ? Infinity : LATEST_RECHECK_MS;
         if (!entry || now - entry.at > maxAgeMs) {
+            if (version && this.waiting.length >= MAX_WAITING_FETCHES) {
+                throw new NotFoundError('Too many versions are being fetched. Try again shortly.');
+            }
             const fresh: FetchEntry = {
                 at: now,
                 failed: false,
-                done: this.resolve(libraryId, version)
+                done: version
+                    ? this.limited(() => this.resolve(libraryId, version))
+                    : this.resolve(libraryId, null)
             };
             fresh.done.then(r => (fresh.failed = 'error' in r));
             this.fetches.set(key, (entry = fresh));
@@ -250,6 +277,48 @@ export class IndexStore {
 
         const result = await entry.done;
         if ('error' in result && required) throw new NotFoundError(result.error);
+    }
+
+    /**
+     * Whether a library has published `version`, so that a made-up one costs no fetch. The list is
+     * asked for again when a version is missing from it, at most every few minutes, to find new
+     * releases. True when the versions cannot be listed, leaving the fetch itself to decide.
+     */
+    private async isPublished(libraryId: string, version: string): Promise<boolean> {
+        const snapshots = isSnapshot(version),
+            key = `${libraryId}:${snapshots}`,
+            known = this.published.get(key);
+        if (known && (await known.done)?.has(version)) return true;
+
+        let entry = this.published.get(key);
+        if (!entry || Date.now() - entry.at > RETRY_MS) {
+            const done = this.source!.versions(libraryId, snapshots).then(
+                v => new Set(v),
+                e => {
+                    log.warn('Could not list versions', {libraryId, error: String(e)});
+                    return null;
+                }
+            );
+            this.published.set(key, (entry = {at: Date.now(), done}));
+        }
+        return (await entry.done)?.has(version) ?? true;
+    }
+
+    /** Run `fn` once fewer than {@link MAX_NAMED_FETCHES} others are running. */
+    private async limited<T>(fn: () => Promise<T>): Promise<T> {
+        // A finishing fetch hands its slot to the next in line, so the count stays as it is.
+        if (this.namedFetches >= MAX_NAMED_FETCHES) {
+            await new Promise<void>(next => this.waiting.push(next));
+        } else {
+            this.namedFetches++;
+        }
+        try {
+            return await fn();
+        } finally {
+            const next = this.waiting.shift();
+            if (next) next();
+            else this.namedFetches--;
+        }
     }
 
     /** Resolve and register one index file, returning its path, or the error with a warning. */
